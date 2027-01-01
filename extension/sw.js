@@ -53,7 +53,27 @@ async function checkRouter() {
 }
 const aiSettings = async () => { await checkRouter(); const { aiThink, orKey, orModel, orCanSkip, orFast } = await getSettings(); return { aiThink, orKey, orModel, orCanSkip, orFast }; };
 
+// Automatic AI translation stops after this many images in a tab, so a page that keeps adding images cannot use up the
+// user's requests or credits. Loading a page, turning translation on and pressing Retry start the count again.
+const AUTO_LIMIT = 30;
+let counting = Promise.resolve();
+const countAuto = (tabId, restart) => {
+  const key = `auto:${tabId}`;
+  const turn = counting.then(async () => {
+    const n = restart ? 0 : ((await chrome.storage.session.get(key))[key] ?? 0) + 1;
+    if (n > AUTO_LIMIT) throw new Error(`AI has translated ${AUTO_LIMIT} images on this page.`);
+    await chrome.storage.session.set({ [key]: n });
+  });
+  counting = turn.catch(() => {});
+  return turn;
+};
+chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(`auto:${tabId}`));
+
+// The page or frame that shows the image, not the tab: an ad must not save lines for the site it is on
+const siteOf = (sender) => sender.origin ?? new URL(sender.url).origin;
+
 const fromPage = {
+  autoRestart: (msg, sender) => countAuto(sender.tab.id, true),
   async image({ url, fresh }, sender) {
     const { lang, target, zhEngine, aiAuto, orKey } = await getSettings();
     const image = { url, credentials: 'omit' };
@@ -63,15 +83,15 @@ const fromPage = {
       refererQueue = refererQueue.catch(() => {}).then(() => allowReferer(url, page));
       await refererQueue;
     } else if (!url.startsWith('data:image/')) throw new Error('Unsupported image type');
-    const data = await offscreen({ type: 'image', image, fresh: !!fresh, settings: { lang, target, zhEngine } });
+    const data = await offscreen({ type: 'image', image, fresh: !!fresh, settings: { lang, target, zhEngine, site: siteOf(sender) } });
     return { ...data, aiAuto: aiAuto && !!orKey };
   },
-  text: ({ text, lang, target, engine }) => offscreen({ type: 'text', text, lang, engine, settings: { target } }),
+  text: ({ text, lang, target, engine }, sender) => offscreen({ type: 'text', text, lang, engine, settings: { target, site: siteOf(sender) } }),
   // The API is called from the offscreen document: Chrome may stop the service worker during a long wait
-  ai: async ({ text, lang, target, context }, sender) => offscreen({ type: 'ai', text, lang, target, context, job: { tabId: sender.tab.id, frameId: sender.frameId }, settings: await aiSettings() }),
-  aiPage: async ({ regions, lang, target, job }, sender) => offscreen({ type: 'aiPage', regions, lang, target, job: { id: job, tabId: sender.tab.id, frameId: sender.frameId }, settings: await aiSettings() }),
-  remember: ({ text, lang, target, result }) => offscreen({ type: 'remember', text, lang, target, result, engine: 'manual' }),
-  forget: ({ text, lang, target }) => offscreen({ type: 'forget', text, lang, target }),
+  ai: async ({ text, lang, target, context }, sender) => offscreen({ type: 'ai', site: siteOf(sender), text, lang, target, context, job: { tabId: sender.tab.id, frameId: sender.frameId }, settings: await aiSettings() }),
+  aiPage: async ({ regions, lang, target, job, auto }, sender) => { if (auto) await countAuto(sender.tab.id); return offscreen({ type: 'aiPage', site: siteOf(sender), regions, lang, target, job: { id: job, tabId: sender.tab.id, frameId: sender.frameId }, settings: await aiSettings() }); },
+  remember: ({ text, lang, target, result }) => offscreen({ type: 'remember', text, lang, target, result }),
+  forget: ({ text, lang, target }, sender) => offscreen({ type: 'forget', site: siteOf(sender), text, lang, target }),
   addName: ({ source, name, target }) => offscreen({ type: 'addName', source, name, target }),
   openOptions: () => chrome.runtime.openOptionsPage(),
 };

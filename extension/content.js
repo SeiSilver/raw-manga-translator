@@ -122,7 +122,7 @@
     })?.[1];
     if (!next) return;
     autoBusy = next.autoDone = true;
-    try { await aiPage(next); } catch (e) {
+    try { await aiPage(next, true); } catch (e) {
       autoPaused = true;
       for (const it of items.values()) if (it.data) toolbar(it); // offer the button again
       status(next, `${e.message} Automatic AI translation is paused. Press Retry to go on.`, true);
@@ -179,7 +179,7 @@
   const aiLeft = (it) => it.data.lang !== it.data.target && (it.aiFailed || source(it) !== 'ai') && it.data.regions.some((r) => !['ai', 'manual'].includes(r.engine));
   let jobs = 0;
   // One click = one AI call for the whole image
-  async function aiPage(it) {
+  async function aiPage(it, auto = false) {
     if (it.aiBusy || it.state === 'busy') throw new Error('This page is already being translated. Please wait.');
     it.aiBusy = true; it.aiFailed = false; it.job = ++jobs; toolbar(it);
     const started = Date.now(), seconds = () => Math.round((Date.now() - started) / 1000);
@@ -197,7 +197,7 @@
     const timer = setInterval(progress, 1000);
     try {
       const pct = (a, b, size) => Math.round(((a + b) / 2 / size) * 100);
-      const out = await ask('aiPage', { lang, target, job: it.job, regions: regions.map((r) => ({ text: r.text, x: pct(r.box[0], r.box[2], width), y: pct(r.box[1], r.box[3], height), keep: r.engine === 'manual' })) });
+      const out = await ask('aiPage', { auto, lang, target, job: it.job, regions: regions.map((r) => ({ text: r.text, x: pct(r.box[0], r.box[2], width), y: pct(r.box[1], r.box[3], height), keep: r.engine === 'manual' })) });
       regions.forEach((r, i) => { if (out.lines[i] && r.engine !== 'manual') { r.result = out.lines[i]; r.engine = 'ai'; } });
       const done = `Translated in ${seconds()} s${out.model ? ` by ${out.model}` : ''}`;
       status(it, done);
@@ -209,6 +209,7 @@
     const e = [...items].find(([, x]) => x === it)?.[0];
     if (!e || it.state === 'busy' || it.aiBusy) return;
     closePop(); packWarned = autoPaused = it.autoDone = false;
+    ask('autoRestart').catch(() => {});
     await work(e, it, true);
   }
   // Top right corner of the image: who translated it, Retry, AI translate page (only when AI has not done it and will not by itself)
@@ -350,6 +351,7 @@
   function start() {
     if (on) return;
     on = true; packWarned = autoPaused = false; mount();
+    if (window === top) ask('autoRestart').catch(() => {}); // frames such as ads share the count of the page
     addEventListener('scroll', moved, { capture: true, passive: true });
     addEventListener('resize', moved);
     addEventListener('load', moved, true);

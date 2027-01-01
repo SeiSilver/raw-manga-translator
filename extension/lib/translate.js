@@ -1,4 +1,4 @@
-// Order: saved translations -> dictionary (Chinese -> Vietnamese only) -> Chrome's offline translator. Never calls AI on its own.
+// Order: your edits -> AI lines saved on this site -> dictionary (Chinese -> Vietnamese only) -> Chrome's offline translator. Never calls AI on its own.
 import * as db from './db.js';
 import { namesKey } from './settings.js';
 import { ZhDict } from './zhdict.js';
@@ -19,8 +19,12 @@ const loadZh = () => (zhTable ??= (async () => {
 
 const pair = (lang, target) => (target === 'vi' ? lang : `${lang}>${target}`);
 const memoryKey = (lang, target, text) => `${pair(lang, target)}|${text.replace(/\s+/g, ' ').trim()}`;
-export const remember = (lang, target, source, text, engine) => db.put('memory', memoryKey(lang, target, source), { text, engine });
-export const forget = (lang, target, source) => db.del('memory', memoryKey(lang, target, source));
+// The text on a page can talk an AI into a wrong translation, so AI lines are only used again on the site they came from
+const aiKey = (site, ...line) => `@${site}|${memoryKey(...line)}`;
+export const remember = (lang, target, source, text) => db.put('memory', memoryKey(lang, target, source), { text, engine: 'manual' });
+export const rememberAi = (site, lang, target, source, text) => db.put('memory', aiKey(site, lang, target, source), { text, engine: 'ai' });
+// Forgets your edit; with a site, also the AI line saved there
+export const forget = (lang, target, source, site) => Promise.all([db.del('memory', memoryKey(lang, target, source)), site && db.del('memory', aiKey(site, lang, target, source))]);
 
 async function chromeTranslate(text, lang, target) {
   if (!('Translator' in self)) throw new Error('unavailable');
@@ -31,9 +35,9 @@ async function chromeTranslate(text, lang, target) {
   } catch (e) { delete translators[id]; throw e; }
 }
 
-export async function translate(source, lang, { target = 'en', zhEngine = 'dict', engine, fresh } = {}) {
+export async function translate(source, lang, { target = 'en', zhEngine = 'dict', engine, fresh, site } = {}) {
   if (lang === target) return { text: '', engine: 'same' };
-  const saved = !engine && (await db.get('memory', memoryKey(lang, target, source)));
+  const saved = !engine && ((await db.get('memory', memoryKey(lang, target, source))) ?? (site && (await db.get('memory', aiKey(site, lang, target, source)))));
   if (saved) return saved;
   const hasDict = lang === 'zh' && target === 'vi';
   const byDict = async () => ({ text: (await loadZh()).translate(source), engine: 'dict' });

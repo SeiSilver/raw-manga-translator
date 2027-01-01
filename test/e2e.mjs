@@ -87,7 +87,7 @@ try {
   const calls = await evaluate(off, `return calls`);
   assert.equal(calls.length, 1, 'AI is called exactly once, on click');
   assert.match(calls[0].messages[1].content, /<target>\n你竟然敢打我的徒弟/);
-  const saved = await evaluate(ui, `const db=await import('./lib/db.js');return [await db.get('memory','zh|你竟然敢打我的徒弟！'), await db.size('memory')]`);
+  const saved = await evaluate(ui, `const db=await import('./lib/db.js');return [await db.get('memory','@http://localhost:8765|zh|你竟然敢打我的徒弟！'), await db.size('memory')]`);
   assert.equal(saved[0].engine, 'ai');
 
   // Add a name from the edit box: it goes only into the Vietnamese name list
@@ -98,7 +98,7 @@ try {
 
   // AI translate page: a double click still makes one call, and lines edited by hand are kept
   await call('toggle', { tabId: tab });
-  await evaluate(off, `const t=await import('./lib/translate.js');await t.remember('zh','vi','太可怕了！','My own line','manual')`);
+  await evaluate(off, `const t=await import('./lib/translate.js');await t.remember('zh','vi','太可怕了！','My own line')`);
   await call('toggle', { tabId: tab }); await settle(tab, 2); await sleep(300);
   assert.equal(await evaluate(off, `return calls.length`), 1, 'turning translation on never calls AI');
   await shot(page, 'page-ai-button.png');
@@ -112,10 +112,10 @@ try {
   const pageCalls = await evaluate(off, `return calls.slice(1)`);
   assert.equal(pageCalls.length, 1, 'one call for the whole page');
   assert.equal(pageCalls[0].messages[1].content.match(/"id":/g).length, 4);
-  assert.deepEqual(await evaluate(off, `const {translate}=await import('./lib/translate.js');return [(await translate('太可怕了！','zh',{target:'vi'})).text,(await translate('林凡，你终于回来了！','zh',{target:'vi'})).engine]`), ['My own line', 'ai']);
+  assert.deepEqual(await evaluate(off, `const {translate}=await import('./lib/translate.js');return [(await translate('太可怕了！','zh',{target:'vi'})).text,...await Promise.all(['http://localhost:8765','https://other.example'].map(async(site)=>(await translate('林凡，你终于回来了！','zh',{target:'vi',site})).engine))]`), ['My own line', 'ai', 'dict'], 'edits are used everywhere, AI lines only on the site they came from');
 
   // Back to English through the real select in Settings
-  const ask = (lang, text) => evaluate(off, `const {translate}=await import('./lib/translate.js');return translate(${JSON.stringify(text)},'${lang}',{target:'en'})`);
+  const ask = (lang, text) => evaluate(off, `const {translate}=await import('./lib/translate.js');return translate(${JSON.stringify(text)},'${lang}',{target:'en',site:'http://localhost:8765'})`);
   await pick('en'); await restart();
   assert.deepEqual(await ask('zh', '你竟然敢打我的徒弟！'), { text: EN['你竟然敢打我的徒弟！'], engine: 'chrome' }, 'saved Vietnamese AI lines do not leak into English');
   assert.equal((await ask('en', 'HELLO')).engine, 'same');
