@@ -51,6 +51,49 @@ Results are saved, so reopening a page costs nothing more.
 
 **If it is slow:** press F12 on the comic page, open the Console tab and type `Raw Manga AI` in the filter box. The log shows which model was asked, whether it is queued, thinking or writing, each finished line, and why a request failed. It never contains your API key.
 
+## How It Works
+
+```mermaid
+flowchart TD
+    A["An image is on screen or about to scroll into view"] --> B{"Read before?"}
+    B -- "No" --> C["Find the speech bubbles"]
+    C --> D["Split each bubble into lines or columns and read them"]
+    D --> E["Work out the language"]
+    B -- "Yes" --> F{"Line edited or AI-translated before?"}
+    E --> F
+    F -- "Yes" --> G["Use the saved translation"]
+    F -- "No, Chinese to Vietnamese" --> H["Built-in dictionary"]
+    F -- "No, other languages" --> I["Chrome's offline translator"]
+    G --> J["Cover the original text and draw the translation"]
+    H --> J
+    I --> J
+    J --> K{"AI asked for?"}
+    K -- "Clicked, or Translate with AI is on" --> L["Send the text of the whole image to OpenRouter"]
+    L --> M["Replace each line as it arrives and save it"]
+    K -- "No" --> N["Done, nothing was sent to an AI"]
+```
+
+1. **Pick the images.** The extension looks for images and canvases large enough to be comic pages. It works on at most two at a time, nearest to the screen first, and leaves pages far below until you scroll towards them.
+2. **Find the bubbles.** A small model marks the speech bubbles and the text in them. Long webtoon strips are cut into overlapping tiles first, so no bubble is lost at a cut.
+3. **Read the text.** Each bubble is split into columns (vertical text) or lines (horizontal text), leaving out the bubble outline and furigana. A second model reads them, several ways when it is unsure, and the most confident reading wins. Common mistakes, such as a missing ー or っ, are then repaired.
+4. **Translate.** For each line, the first of these that applies is used:
+   1. your own edit or an earlier AI translation;
+   2. the built-in dictionary, for Chinese to Vietnamese;
+   3. Chrome's offline translator, with your names filled in.
+5. **Draw.** The original lettering is covered with the colour of the bubble, and the translation is fitted into the bubble at about the original size. The image itself is never changed, which is why **Hide** can bring the original back at once.
+6. **Ask AI, only if you want it.** All lines of the image go out in one request, with their positions and your names, so the AI can follow the conversation across bubbles. The answer is streamed, and each line replaces the machine translation as soon as it is complete.
+
+**What is saved:** text read from images, machine translations, AI translations and your edits are kept in the browser on your device. An image is recognised by its content, so it is not read again even if its address changes. **Retry** ignores what was read and machine-translated before, but keeps AI lines and your edits.
+
+**What leaves your device:** only the text of a page, and only when you use AI. It goes to OpenRouter, together with any saved names that appear in it. Everything else runs in the browser; images are downloaded from the comic site as usual and sent nowhere.
+
+| Part | Job |
+|---|---|
+| `content.js` | Finds images on the page, draws translations and the buttons on each image |
+| `sw.js` | Passes messages between the page and the translator, and keeps the API key away from the page |
+| `offscreen.js` | Reads and translates in the background: `lib/ocr.js`, `lib/translate.js`, `lib/ai.js` |
+| `popup.html`, `options.html` | The popup and the Settings page |
+
 ## Screenshots
 
 Taken on the sample comic page in `test/`. The translations and limits shown are simulated.
