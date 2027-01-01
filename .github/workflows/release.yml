@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write # create the tag and the release
+      contents: write # create the tag and the release, and write the version to main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +97,8 @@ jobs:
       - name: Package
         id: pack
         run: |
-          version=$(node scripts/pack.mjs "$GITHUB_RUN_NUMBER")
+          version=$(node scripts/version.mjs "$GITHUB_RUN_NUMBER")
+          node scripts/pack.mjs
           (cd dist && zip -qr "raw-manga-translator-$version.zip" raw-manga-translator)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Tag and release
@@ -118,5 +119,16 @@ jobs:
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             gh release upload "v$VERSION" "$file" --clobber
           else
-            gh release create "v$VERSION" "$file" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md --generate-notes
+            gh auth setup-git
+            remote="https://github.com/$GH_REPO.git"
+            # The tag is there without a release if an earlier try of this run stopped halfway
+            if [ -z "$(git ls-remote --tags "$remote" "refs/tags/v$VERSION")" ]; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git commit -q -m "Release v$VERSION" -- package.json package-lock.json extension/manifest.json
+              git push -q "$remote" "HEAD:refs/tags/v$VERSION"
+              # Never forced. If main has moved on, the run of the newer merge writes its own version. This push starts no new run.
+              git push -q "$remote" HEAD:refs/heads/main || echo "::warning title=Version::v$VERSION was released, but main did not take the new version number."
+            fi
+            gh release create "v$VERSION" "$file" --verify-tag --title "v$VERSION" --notes-file notes.md --generate-notes
           fi
