@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Raw Manga Translator",
+  "version": "0.1.0",
+  "description": "Translate raw manga, manhua and manhwa on the page into English or a language you pick. On-device OCR, AI is optional.",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "minimum_chrome_version": "138",
+  "permissions": ["storage", "scripting", "offscreen", "unlimitedStorage", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "sw.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }, "default_title": "Raw Manga Translator" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "commands": { "toggle": { "suggested_key": { "default": "Alt+Shift+T" }, "description": "Turn translation on or off for this page" } },
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
+  "cross_origin_embedder_policy": { "value": "require-corp" },
+  "cross_origin_opener_policy": { "value": "same-origin" }
+}

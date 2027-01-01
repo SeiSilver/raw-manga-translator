@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Comic test page</title>
+<style>body{margin:0;background:#333;text-align:center}img{display:block;margin:10px auto;width:700px;max-width:100%}</style>
+<h1 style="color:#fff">Test page</h1><div id="pages"></div>
+<script type="module">
+import { draw, PAGES } from './sample.js';
+const only = new URLSearchParams(location.search).get('p');
+for (const k of only ? only.split(',') : Object.keys(PAGES)) {
+  const img = new Image(); img.src = draw(k).toDataURL(); img.id = k; pages.append(img);
+}
+// Long webtoon-style image loaded from "another host"
+const tall = new URLSearchParams(location.search).get('tall');
+if (tall) { pages.replaceChildren(); const img = new Image(); img.src = tall; img.id = 'tall'; pages.append(img); }
+window.stack = (keys) => { const c = document.createElement('canvas'); c.width = 800; c.height = 1150 * keys.length; keys.forEach((k, i) => c.getContext('2d').drawImage(draw(k), 0, i * 1150)); return c.toDataURL(); };
+if (new URLSearchParams(location.search).has('ocr')) {
+  const { analyze } = await import('../extension/lib/ocr.js');
+  window.runOcr = async (k, lang = 'auto') => {
+    const t = performance.now(), r = await analyze(await createImageBitmap(draw(k)), lang);
+    return { k, ms: Math.round(performance.now() - t), lang: r.lang, got: r.regions.map((x) => [x.text, +x.conf.toFixed(2), x.vertical, x.box.join(), x.bubble?.join(), x.bg.join()]) };
+  };
+  document.title = 'ready';
+}
+</script>

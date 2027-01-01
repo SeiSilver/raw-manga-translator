@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Settings - Raw Manga Translator</title><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="ui.css">
+<body class="options">
+<header class="top"><img src="icons/icon.svg" width="44" height="44" alt=""><h1>Raw Manga Translator</h1></header>
+<main class="page">
+<section class="panel w5"><h2>Target language</h2><p class="dim">The language packs and names on this page follow this language.</p><select id="target" aria-label="Target language"></select></section>
+<section class="panel w7"><h2>Chrome offline language packs</h2><p class="dim">Download a pack once for each language you read. After that, translation runs on your device for free. Chinese to Vietnamese has a built-in dictionary and needs no pack.</p><div id="packs"></div></section>
+<section class="panel w7"><h2>Names</h2><p class="dim">One name per line, like <code>萧炎=Xiao Yan</code>. Used for every source language.</p>
+<textarea id="names" aria-label="Names" spellcheck="false"></textarea><div class="line"><button id="saveNames" class="main">Save names</button><span id="namesMsg" class="dim" role="status"></span></div></section>
+<section class="panel w5"><h2>Your VietPhrase dictionary</h2><p class="dim">A UTF-8 .txt file with one <code>word=meaning 1/meaning 2</code> per line. Only used for Chinese to Vietnamese, where it takes priority over the built-in dictionary.</p>
+<input type="file" id="phrases" accept=".txt" aria-label="Dictionary file"><div class="line"><button id="clearPhrases">Remove dictionary</button><span id="phrasesMsg" class="dim" role="status"></span></div></section>
+<section class="panel"><h2>AI translation (optional)</h2><p class="dim">Click "AI translate" for one line, or "AI translate page" in the corner of an image, which makes one AI call for the whole image. To do that automatically for every image you scroll to, turn on "Translate with AI" in the popup. The text of each page is then sent to OpenRouter and the model you pick; the image is not. Results are saved, so reopening the page costs nothing more.</p>
+<div class="form" id="orForm"><label for="orKey">OpenRouter key</label><input type="password" id="orKey" autocomplete="off">
+<label for="orModel">Model</label><select id="orModel" aria-describedby="orInfo"></select>
+<span></span><p id="orInfo" class="dim" role="status"></p></div>
+<label class="switch think">Let the AI think first (slower, may be more accurate)<input type="checkbox" id="aiThink" role="switch" aria-describedby="thinkInfo"></label><p id="thinkInfo" class="dim"></p>
+<div class="line"><button id="saveAi" class="main">Save</button><span id="aiMsg" class="dim" role="status"></span></div>
+<div id="limits" hidden><h3>Limits of your key</h3><dl id="limitRows" class="limits"></dl><p id="limitMsg" class="dim" role="status"></p>
+<div class="line"><button id="checkLimits">Check again</button><a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">Set a limit on OpenRouter</a></div></div></section>
+<section class="panel"><h2>Saved data</h2><p id="stats" class="dim"></p><button id="clearCache">Clear OCR and machine translation cache</button></section>
+<p class="dim credits">OCR: PP-OCRv5 (Apache-2.0), comic-text-and-bubble-detector (Apache-2.0). Dictionary: CVDICT by Phong Phan (CC BY-SA 4.0, meanings shortened), Unihan.</p>
+</main><script type="module" src="options.js"></script></body></html>

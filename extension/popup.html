@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Raw Manga Translator</title><link rel="stylesheet" href="ui.css">
+<body class="popup">
+<header class="top"><img src="icons/icon.svg" width="30" height="30" alt=""><h1>Raw Manga Translator</h1></header>
+<main>
+<div class="go"><button id="toggle" class="main">Translate this page</button><p id="state" class="dim" role="status"></p></div>
+<div class="pair">
+<label class="field">From
+<select id="lang"><option value="auto">Auto-detect</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="en">English</option></select></label>
+<span aria-hidden="true">→</span>
+<label class="field">To
+<select id="target"></select></label></div>
+<label class="field" id="zhField">Chinese translation method
+<select id="zhEngine"><option value="dict">Dictionary (word by word)</option><option value="chrome">Chrome offline translator</option></select></label>
+<div><label class="switch">Translate with AI<input type="checkbox" id="aiAuto" role="switch" aria-describedby="aiNote"></label><p id="aiNote" class="dim" role="status"></p><dl id="limitRows" class="limits" hidden></dl></div>
+<label class="switch">Always translate this site<input type="checkbox" id="auto" role="switch"></label>
+<div class="foot"><button id="options" class="quiet">Settings</button><span id="keys" class="dim"></span></div>
+</main>
+<script type="module" src="popup.js"></script></body></html>
