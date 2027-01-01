@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "updates": "node scripts/check-updates.mjs",
     "pack": "node scripts/pack.mjs",
     "test": "node --test test/*.test.mjs"
   },

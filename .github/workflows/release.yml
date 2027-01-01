@@ -31,10 +31,45 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: downloads
-          key: downloads-${{ hashFiles('scripts/setup.mjs') }}
+          key: downloads-${{ hashFiles('scripts/files.mjs') }}
       - run: npm run setup
       - name: Tests
         run: npm test
+
+  # Only tells about newer models and dictionaries. The release does not wait for this job, so it is built either way.
+  updates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write # ask for the update in an issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Newer models and dictionaries
+        run: node scripts/check-updates.mjs updates.md
+      - name: Ask for the update in an issue
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          [ -f updates.md ] || exit 0
+          title='Update the models and dictionaries'
+          # The latest such issue, open or closed: its number, state and first line
+          read -r number state versions <<< "$(gh issue list --state all --limit 100 --json number,title,state,body --jq "map(select(.title == \"$title\")) | max_by(.number) // empty | \"\(.number) \(.state) \(.body | split(\"\n\")[0] | rtrimstr(\"\r\"))\"")"
+          # Already asked for these versions. If that issue is closed, the answer was no.
+          if [ "$versions" = "$(head -n 1 updates.md)" ]; then exit 0; fi
+          if [ "$state" = OPEN ]; then
+            gh issue edit "$number" --body-file updates.md
+          else
+            gh issue create --title "$title" --body-file updates.md
+          fi
 
   release:
     needs: check
@@ -55,7 +90,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: downloads
-          key: downloads-${{ hashFiles('scripts/setup.mjs') }}
+          key: downloads-${{ hashFiles('scripts/files.mjs') }}
       - run: npm run setup
       - name: Package
         id: pack
