@@ -122,7 +122,7 @@ Taken on the sample comic page in `test/`. The translations and limits shown are
 
 Every pull request and every merge into `main` runs the unit tests and checks the libraries for known vulnerabilities. If both pass on `main`, the extension is built with its models and dictionaries and published as a tagged release (`.github/workflows/release.yml`). The version is the first two numbers in `package.json` plus the number of the run, for example `v0.1.7`. The release writes it into `package.json`, `package-lock.json` and `extension/manifest.json` and commits that to `main`, so run `git pull` before your next change. For a bigger update, change the first two numbers in `package.json`.
 
-The same run, and another one every Monday that makes no release, looks for newer versions of the models, dictionaries and libraries. If there are any, it shows a warning and opens an issue that asks you to check and update them; the release is still built, with the current versions. Close the issue to skip those versions. You can also run `npm run updates` yourself. The versions are in `scripts/files.mjs` and `package.json`.
+The same run, and another one on the 1st of every month that makes no release, looks for newer versions of the models, dictionaries and libraries. If there are any, it shows a warning and opens an issue that asks you to check and update them; the release is still built, with the current versions. Close the issue to skip those versions. You can also run `npm run updates` yourself. The versions are in `scripts/files.mjs` and `package.json`.
 
 To make the same folder yourself, run `npm run setup`, then `npm run pack`; it appears in `dist`. To run the browser tests on it, set `EXTENSION` to its full path.
 
