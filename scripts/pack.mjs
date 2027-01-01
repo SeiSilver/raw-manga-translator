@@ -13,8 +13,6 @@ const missing = needed.filter((f) => !fs.existsSync(path.join(from, f)));
 if (missing.length) throw new Error(`Run "npm run setup" first. Missing: ${missing.join(', ')}`);
 
 fs.cpSync(from, to, { recursive: true });
-// The models and dictionaries may only be passed on with their licences named
-const licences = fs.readFileSync(path.join(root, 'README.md'), 'utf8').match(/## Data licences\s+([^]*?)(?=\n## |$)/)?.[1].trim();
-if (!licences) throw new Error('README.md has no "Data licences" section');
-fs.writeFileSync(path.join(to, 'LICENCES.txt'), `${licences}\n`);
+// The code, models and dictionaries may only be passed on with their licences
+for (const name of ['LICENSE', 'THIRD-PARTY-NOTICES.md', 'licences']) fs.cpSync(path.join(root, name), path.join(to, name), { recursive: true });
 console.log(`dist/raw-manga-translator is ready, version ${JSON.parse(fs.readFileSync(path.join(to, 'manifest.json'), 'utf8')).version}`);
