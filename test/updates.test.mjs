@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { files } from '../scripts/files.mjs';
-import { check, report } from '../scripts/check-updates.mjs';
+import { check, libraries, report } from '../scripts/check-updates.mjs';
 
+const all = [...files, ...libraries];
 const NEW = 'f'.repeat(40);
 // Answers like the three sites; `changed` says whether they have something newer
 const sites = (changed) => async (url) => {
   url = String(url);
+  if (url.startsWith('https://registry.npmjs.org/')) return Response.json({ version: changed ? '99.0.0' : libraries[0][0].split('/').pop() });
   const names = files.filter(([u]) => url.startsWith('https://huggingface.co/api/models/' + u.split('/').slice(3, 5).join('/'))).map(([u]) => u.split('/').pop());
   if (names.length) {
     const old = url.includes('/revision/');
@@ -19,15 +21,16 @@ const sites = (changed) => async (url) => {
 
 test('nothing to update, even if only the description of a model changed', async (t) => {
   t.mock.method(globalThis, 'fetch', sites(false));
-  assert.deepEqual(await check(files), { updates: [], failed: [] });
+  assert.deepEqual(await check(all), { updates: [], failed: [] });
 });
 test('finds a newer version of every file', async (t) => {
   t.mock.method(globalThis, 'fetch', sites(true));
-  const { updates, failed } = await check(files);
-  assert.deepEqual(failed, []); assert.equal(updates.length, files.length);
-  for (const u of updates) assert.ok(!files.some(([url]) => url === u.url) && /f{40}|99\.0\.0/.test(u.url), u.url);
+  const { updates, failed } = await check(all);
+  assert.deepEqual(failed, []); assert.equal(updates.length, all.length);
+  for (const u of updates) assert.ok(!all.some(([url]) => url === u.url) && /f{40}|99\.0\.0/.test(u.url), u.url);
   const text = report(updates);
-  for (const [, name] of files) assert.ok(text.includes(name), name);
+  assert.match(text, /npm install --save-exact onnxruntime-web@99\.0\.0/);
+  for (const [, name] of all) assert.ok(text.includes(name), name);
 });
 test('a site that does not answer is reported and does not stop the others', async (t) => {
   const ok = sites(true);

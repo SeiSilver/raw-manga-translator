@@ -1,5 +1,5 @@
 # Pull requests and main are tested and checked for known vulnerabilities. Every merge into main that passes is then
-# built and published as a release, ready for "Load unpacked" in Chrome.
+# built and published as a release, ready for "Load unpacked" in Chrome. Once a week the checks run without a release.
 name: Release
 
 on:
@@ -7,6 +7,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '17 2 * * 1' # Mondays at 02:17 UTC, 09:17 in Vietnam
   workflow_dispatch:
 
 permissions:
@@ -36,7 +38,7 @@ jobs:
       - name: Tests
         run: npm test
 
-  # Only tells about newer models and dictionaries. The release does not wait for this job, so it is built either way.
+  # Only tells about newer models, dictionaries and libraries. The release does not wait for this job, so it is built either way.
   updates:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -54,13 +56,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Newer models and dictionaries
+      - name: Newer models, dictionaries and libraries
         run: node scripts/check-updates.mjs updates.md
       - name: Ask for the update in an issue
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           [ -f updates.md ] || exit 0
-          title='Update the models and dictionaries'
+          title='Update the models, dictionaries and libraries'
           # The latest such issue, open or closed: its number, state and first line
           read -r number state versions <<< "$(gh issue list --state all --limit 100 --json number,title,state,body --jq "map(select(.title == \"$title\")) | max_by(.number) // empty | \"\(.number) \(.state) \(.body | split(\"\n\")[0] | rtrimstr(\"\r\"))\"")"
           # Already asked for these versions. If that issue is closed, the answer was no.
@@ -73,11 +75,11 @@ jobs:
 
   release:
     needs: check
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write # create the tag and the release
+      contents: write # create the tag and the release, and write the version to main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,7 +97,8 @@ jobs:
       - name: Package
         id: pack
         run: |
-          version=$(node scripts/pack.mjs "$GITHUB_RUN_NUMBER")
+          version=$(node scripts/version.mjs "$GITHUB_RUN_NUMBER")
+          node scripts/pack.mjs
           (cd dist && zip -qr "raw-manga-translator-$version.zip" raw-manga-translator)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Tag and release
@@ -116,5 +119,16 @@ jobs:
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             gh release upload "v$VERSION" "$file" --clobber
           else
-            gh release create "v$VERSION" "$file" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md --generate-notes
+            gh auth setup-git
+            remote="https://github.com/$GH_REPO.git"
+            # The tag is there without a release if an earlier try of this run stopped halfway
+            if [ -z "$(git ls-remote --tags "$remote" "refs/tags/v$VERSION")" ]; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git commit -q -m "Release v$VERSION" -- package.json package-lock.json extension/manifest.json
+              git push -q "$remote" "HEAD:refs/tags/v$VERSION"
+              # Never forced. If main has moved on, the run of the newer merge writes its own version. This push starts no new run.
+              git push -q "$remote" HEAD:refs/heads/main || echo "::warning title=Version::v$VERSION was released, but main did not take the new version number."
+            fi
+            gh release create "v$VERSION" "$file" --verify-tag --title "v$VERSION" --notes-file notes.md --generate-notes
           fi
