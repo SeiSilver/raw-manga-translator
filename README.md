@@ -89,7 +89,12 @@ flowchart TD
 
 **What is saved:** text read from images, machine translations, AI translations and your edits are kept in the browser on your device. An image is recognised by its content, so it is not read again even if its address changes. **Retry** ignores what was read and machine-translated before, but keeps AI lines and your edits.
 
-**What leaves your device:** only the text of a page, and only when you use AI. It goes to OpenRouter, together with any saved names that appear in it. Everything else runs in the browser; images are downloaded from the comic site as usual and sent nowhere.
+**What leaves your device:**
+
+- **The text of a page, only when you use AI.** It goes to OpenRouter, together with any saved names that appear in it, and OpenRouter passes it on to the provider of the model. Providers, especially of free models, may keep the text or use it for training. Their policies and your [OpenRouter privacy settings](https://openrouter.ai/settings/privacy) decide that, so do not use AI on text you want to keep private.
+- **Requests without any page text, once you have saved an OpenRouter key or use the AI part of Settings.** The extension asks OpenRouter for its public model list, and for the limits of your key.
+
+Otherwise nothing goes to OpenRouter. Images are downloaded from the comic site as usual and never sent anywhere. Your key is kept in the browser on your device, not encrypted, and is only sent to OpenRouter.
 
 | Part | Job |
 |---|---|
