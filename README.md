@@ -121,6 +121,6 @@ The same run, and another one every Monday that makes no release, looks for newe
 
 To make the same folder yourself, run `npm run setup`, then `npm run pack`; it appears in `dist`. To run the browser tests on it, set `EXTENSION` to its full path.
 
-## Data licences
+## Licence
 
-PP-OCRv5 and comic-text-and-bubble-detector: Apache-2.0. CVDICT (Phong Phan): CC BY-SA 4.0 with shortened meanings, so `assets/zh.json` is also CC BY-SA 4.0. Unihan: Unicode License. onnxruntime-web: MIT.
+The code is under the [MIT licence](LICENSE). The models, dictionaries and onnxruntime-web keep their own licences, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). In particular, `assets/zh.json` is under CC BY-SA 4.0, so a version of it that you pass on must stay under that licence. Every release contains all licence texts.
