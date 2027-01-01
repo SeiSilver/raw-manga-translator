@@ -1,0 +1,85 @@
+# Pull requests and main are tested and checked for known vulnerabilities. Every merge into main that passes is then
+# built and published as a release, ready for "Load unpacked" in Chrome.
+name: Release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Actions are pinned to a commit, because the release job can write to the repository
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Known vulnerabilities in the libraries
+        run: npm audit
+      # setup.mjs checks the SHA-256 of every file, cached or not
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: downloads
+          key: downloads-${{ hashFiles('scripts/setup.mjs') }}
+      - run: npm run setup
+      - name: Tests
+        run: npm test
+
+  release:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      # setup.mjs checks the SHA-256 of every file, cached or not
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: downloads
+          key: downloads-${{ hashFiles('scripts/setup.mjs') }}
+      - run: npm run setup
+      - name: Package
+        id: pack
+        run: |
+          version=$(node scripts/pack.mjs "$GITHUB_RUN_NUMBER")
+          (cd dist && zip -qr "raw-manga-translator-$version.zip" raw-manga-translator)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          cat > notes.md <<'EOF'
+          1. Download the `raw-manga-translator` zip file below and unzip it.
+          2. Open `chrome://extensions` and turn on **Developer mode**.
+          3. Choose **Load unpacked** and select the `raw-manga-translator` folder.
+
+          To update, unzip over the same folder and press the reload button of the extension. In another folder Chrome treats it as a new extension, without your settings and saved translations.
+          EOF
+          file="dist/raw-manga-translator-$VERSION.zip"
+          # A run that is started again replaces its own file
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" "$file" --clobber
+          else
+            gh release create "v$VERSION" "$file" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md --generate-notes
+          fi

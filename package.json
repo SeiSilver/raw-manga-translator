@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "pack": "node scripts/pack.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": { "onnxruntime-web": "1.31.1" }

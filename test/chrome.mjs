@@ -42,7 +42,7 @@ export const shot = async (s, name) => { const f = path.join(shots, name); fs.wr
 export const open = async (url) => { const { targetId } = await cdp('Target.createTarget', { url }); return attach((t) => t.targetId === targetId); };
 
 export const loadExtension = async () => {
-  const { id: ext } = await cdp('Extensions.loadUnpacked', { path: path.join(root, 'extension') });
+  const { id: ext } = await cdp('Extensions.loadUnpacked', { path: process.env.EXTENSION ?? path.join(root, 'extension') });
   return { ext, sw: await attach((t) => t.type === 'service_worker' && t.url.includes(ext)) };
 };
 export async function close() {

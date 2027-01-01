@@ -17,8 +17,12 @@ A Chrome extension that translates raw comics (Chinese, Japanese, Korean, Englis
 
 ## Install
 
-1. Run `npm install`, then `npm run setup` (downloads the models and dictionaries and builds `extension/assets` and `extension/vendor`).
-2. Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and select the `extension` folder.
+**Ready-made:** download the zip file from the repository's latest release and unzip it, then follow steps 2 to 4 with the `raw-manga-translator` folder. To update, unzip over the same folder and reload the extension, so Chrome keeps your settings.
+
+**From source:**
+
+1. Run `npm install`, then `npm run setup` (downloads fixed versions of the models and dictionaries, checks their SHA-256 and builds `extension/assets` and `extension/vendor`).
+2. Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and select the `extension` folder (or the unzipped one).
 3. Open the extension's Settings, check the **Target language** (English by default) and click **Download** for each language you read.
 4. Optional, for AI: paste an [OpenRouter](https://openrouter.ai/settings/keys) key in Settings and click **Save**.
 
@@ -41,9 +45,9 @@ Click a translated line to edit it, translate just that line again, or add a nam
 
 - **One image:** click **AI translate page**. Lines appear one by one as the AI finishes them.
 - **One line:** click the line, then **AI translate**.
-- **Every image you scroll to:** turn on **Translate with AI** in the popup. It uses one request per image and pauses if a request fails; press **Retry** to go on.
+- **Every image you scroll to:** turn on **Translate with AI** in the popup. It uses one request per image and pauses after 30 images on a page, or if a request fails; press **Retry** to go on.
 
-Results are saved, so reopening a page costs nothing more.
+Results are saved, so reopening a page costs nothing more. Your edits are used on every site; AI lines only on the site they came from, so a page that tricks the AI cannot affect others.
 
 **Model:** the default, *Any free model (automatic)*, uses a free model that answers quickly. Settings lists the other free and paid models. **Let the AI think first** is off by default; it is slower but may be more accurate.
 
@@ -77,7 +81,7 @@ flowchart TD
 2. **Find the bubbles.** A small model marks the speech bubbles and the text in them. Long webtoon strips are cut into overlapping tiles first, so no bubble is lost at a cut.
 3. **Read the text.** Each bubble is split into columns (vertical text) or lines (horizontal text), leaving out the bubble outline and furigana. A second model reads them, several ways when it is unsure, and the most confident reading wins. Common mistakes, such as a missing ー or っ, are then repaired.
 4. **Translate.** For each line, the first of these that applies is used:
-   1. your own edit or an earlier AI translation;
+   1. your own edit, or an AI translation saved on the same site;
    2. the built-in dictionary, for Chinese to Vietnamese;
    3. Chrome's offline translator, with your names filled in.
 5. **Draw.** The original lettering is covered with the colour of the bubble, and the translation is fitted into the bubble at about the original size. The image itself is never changed, which is why **Hide** can bring the original back at once.
@@ -106,7 +110,14 @@ Taken on the sample comic page in `test/`. The translations and limits shown are
 
 - `npm test`: dictionary, text handling, OCR clean-up, AI requests and limits.
 - `node test/server.mjs`, then `node test/e2e.mjs` in another terminal: runs the extension in a real Chrome with a temporary profile. Chrome's language packs and the AI API are simulated.
+- `node test/security.mjs`: checks in a real Chrome that a page cannot borrow your cookies, reach the translator directly, read the API key or go past the limit on automatic AI translation.
 - `node test/real.mjs /test/out/page.webp ja en`: translates a real image with Chrome's real language pack (put the image in `test/out`, which is not committed).
+
+## Releases
+
+Every pull request and every merge into `main` runs the unit tests and checks the libraries for known vulnerabilities. If both pass on `main`, the extension is built with its models and dictionaries and published as a tagged release (`.github/workflows/release.yml`). The version is the first two numbers in `extension/manifest.json` plus the number of the run, for example `v0.1.7`. Change those two numbers for a bigger update.
+
+To make the same folder yourself, run `npm run setup`, then `npm run pack`; it appears in `dist`. To run the browser tests on it, set `EXTENSION` to its full path.
 
 ## Data licences
 

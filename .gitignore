@@ -1,5 +1,6 @@
 node_modules/
 downloads/
+dist/
 extension/assets/
 extension/vendor/
 test/out/
