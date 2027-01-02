@@ -47,7 +47,9 @@ Click a translated line to edit it, translate just that line again, or add a nam
 - **One line:** click the line, then **AI translate**.
 - **Every image you scroll to:** turn on **Translate with AI** in the popup. It uses one request per image and pauses after 30 images on a page, or if a request fails; press **Retry** to go on.
 
-Results are saved, so reopening a page costs nothing more. Your edits are used on every site; AI lines only on the site they came from, so a page that tricks the AI cannot affect others.
+In readers that show one page at a time, going back to an earlier page shows its translation at once and does not ask the AI again. This covers the last 40 images and lasts until the site loads a new page in the tab or you turn translation off.
+
+Results are also saved, so reopening a page later costs nothing more for the lines that were translated. Your edits are used on every site; AI lines only on the site they came from, so a page that tricks the AI cannot affect others.
 
 **Model:** the default, *Any free model (automatic)*, uses a free model that answers quickly. Settings lists the other free and paid models. **Let the AI think first** is off by default; it is slower but may be more accurate.
 
@@ -115,6 +117,7 @@ Taken on the sample comic page in `test/`. The translations and limits shown are
 
 - `npm test`: dictionary, text handling, OCR clean-up, AI requests and limits.
 - `node test/server.mjs`, then `node test/e2e.mjs` in another terminal: runs the extension in a real Chrome with a temporary profile. Chrome's language packs and the AI API are simulated.
+- `node test/paging.mjs`: goes forward and back in readers that show one page at a time, in a real Chrome, and checks that nothing is translated twice.
 - `node test/security.mjs`: checks in a real Chrome that a page cannot borrow your cookies, reach the translator directly, read the API key or go past the limit on automatic AI translation.
 - `node test/real.mjs /test/out/page.webp ja en`: translates a real image with Chrome's real language pack (put the image in `test/out`, which is not committed).
 

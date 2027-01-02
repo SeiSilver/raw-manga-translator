@@ -24,13 +24,13 @@ async function readImage({ url, credentials }, lang, fresh) {
   const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const key = `${OCR_VERSION}|${lang}|${hash}`;
   const hit = !fresh && (await db.get('ocr', key));
-  if (hit) return hit;
+  if (hit) return { ...hit, id: hash };
   return serial(async () => {
     const bitmap = await createImageBitmap(new Blob([bytes], { type: res.headers.get('content-type') ?? '' }));
     try {
       const result = await analyze(bitmap, lang);
       await db.put('ocr', key, result);
-      return result;
+      return { ...result, id: hash };
     } finally { bitmap.close(); }
   });
 }

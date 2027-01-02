@@ -72,6 +72,12 @@ chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(`auto
 // The page or frame that shows the image, not the tab: an ad must not save lines for the site it is on
 const siteOf = (sender) => sender.origin ?? new URL(sender.url).origin;
 
+// Pages keep the translations of images the reader has turned away from. After a change of settings or names those are out of date.
+async function outdated(except) {
+  for (const { id } of await chrome.tabs.query({})) if (id !== except) chrome.tabs.sendMessage(id, { type: 'outdated' }).catch(() => {});
+}
+chrome.storage.local.onChanged.addListener((changes) => { if (['lang', 'target', 'zhEngine', 'aiAuto', 'orKey'].some((k) => k in changes)) outdated(); });
+
 const fromPage = {
   autoRestart: (msg, sender) => countAuto(sender.tab.id, true),
   async image({ url, fresh }, sender) {
@@ -92,12 +98,13 @@ const fromPage = {
   aiPage: async ({ regions, lang, target, job, auto }, sender) => { if (auto) await countAuto(sender.tab.id); return offscreen({ type: 'aiPage', site: siteOf(sender), regions, lang, target, job: { id: job, tabId: sender.tab.id, frameId: sender.frameId }, settings: await aiSettings() }); },
   remember: ({ text, lang, target, result }) => offscreen({ type: 'remember', text, lang, target, result }),
   forget: ({ text, lang, target }, sender) => offscreen({ type: 'forget', site: siteOf(sender), text, lang, target }),
-  addName: ({ source, name, target }) => offscreen({ type: 'addName', source, name, target }),
+  // The page that adds a name updates its own lines
+  addName: async ({ source, name, target }, sender) => { await offscreen({ type: 'addName', source, name, target }); outdated(sender.tab.id); return true; },
   openOptions: () => chrome.runtime.openOptionsPage(),
 };
 const fromUi = {
   toggle: ({ tabId }) => toggle(tabId),
-  reload: () => offscreen({ type: 'reload' }),
+  reload: async () => { await offscreen({ type: 'reload' }); outdated(); return true; },
   // What the AI is doing, for the console of the page
   aiLog: ({ job, text }) => chrome.tabs.sendMessage(job.tabId, { type: 'aiLog', text }, { frameId: job.frameId }).catch(() => {}),
   // One finished line of an AI page translation, passed on from the offscreen document
