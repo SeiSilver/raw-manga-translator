@@ -4,8 +4,11 @@
 
   const MIN = 220; // skip icons and avatars
   const AHEAD = 2500; // translate pages about to scroll into view (px)
-  let on = false, host, root, popover, running = 0, timer, mutations, packWarned = false, autoBusy = false, autoPaused = false;
-  const items = new Map(); // element -> { key, layer, state, data }
+  const KEEP = 40; // images no longer shown whose translation is kept, for going back
+  let on = false, host, root, popover, running = 0, timer, canvasTimer, mutations, packWarned = false, autoBusy = false, autoPaused = false;
+  const items = new Map(); // element -> { e, key, memo, layer, state, data }
+  const away = new Map(); // memo -> the item of an image the reader has turned away from; e is null
+  const known = () => [...items.values(), ...away.values()];
 
   const ask = async (type, data = {}) => {
     const r = await chrome.runtime.sendMessage({ to: 'sw', type, ...data });
@@ -71,13 +74,71 @@
     return { x, y, w: bw, h: bh, shown: r.width >= MIN && r.height >= MIN && cs.visibility !== 'hidden' };
   }
 
-  const keyOf = (e) => (e instanceof HTMLImageElement ? e.currentSrc || e.src : 'canvas');
+  function digest(data) {
+    const at = typeof data === 'string' ? (i) => data.charCodeAt(i) : (i) => data[i];
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < data.length; i++) { const c = at(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    return `${data.length}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+  }
+
+  // A reader can draw the next page on the same canvas without any sign in the document, so a canvas is known by a small copy of it
+  const drawn = new WeakMap(); // canvas -> { key, since }
+  let pen;
+  function look(c) {
+    let key = 'canvas';
+    try {
+      pen ??= Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d', { willReadFrequently: true });
+      pen.imageSmoothingQuality = 'high';
+      pen.clearRect(0, 0, 64, 64); pen.drawImage(c, 0, 0, 64, 64);
+      key = `canvas ${c.width}x${c.height} ${digest(pen.getImageData(0, 0, 64, 64).data)}`;
+    } catch { pen = null; /* the site blocks access to it, and now to the copy too */ }
+    if (drawn.get(c)?.key !== key) drawn.set(c, { key, since: performance.now() });
+    return key;
+  }
+  // Still being drawn, fading or animated: wait until it stays the same
+  const steady = (c) => performance.now() - drawn.get(c).since >= 250;
+  function watchCanvases() {
+    if (document.hidden) return;
+    let changed = false;
+    for (const c of document.querySelectorAll('canvas')) {
+      if (distance(c) > AHEAD || !contentRect(c).shown) continue;
+      const key = look(c), it = items.get(c);
+      if (it ? it.key !== key : steady(c) || away.has(key)) changed = true;
+    }
+    if (changed) scan();
+  }
+
+  const keyOf = (e) => (e instanceof HTMLImageElement ? e.currentSrc || e.src : drawn.get(e)?.key ?? look(e));
+  // What an image is remembered by. The size is part of it in case a site shows another image under the same address.
+  const memoOf = (e, key) => (e instanceof HTMLImageElement ? `${key.startsWith('data:') ? digest(key) : key} ${e.naturalWidth}x${e.naturalHeight}` : key);
+
+  // Lines without a language pack are not worth keeping: the pack may be there next time
+  const worthKeeping = (it) => !it.old && (it.state === 'busy' || (it.state === 'done' && (it.aiBusy || it.autoDone || !it.data.regions.some((r) => r.engine === 'none'))));
+  // The element is gone or shows another image. Work that is still running goes on and is there when the image comes back.
+  function leave(e, it) {
+    it.layer.remove(); items.delete(e); it.e = null;
+    if (!worthKeeping(it)) return;
+    away.delete(it.memo); away.set(it.memo, it);
+    for (const [memo, x] of away) {
+      if (away.size <= KEEP) break;
+      if (x.state !== 'busy' && !x.aiBusy) away.delete(memo);
+    }
+  }
+  function comeBack(e, it, key, memo) {
+    away.delete(it.memo);
+    Object.assign(it, { e, key, memo, w: null, h: null }); // without a size, place() draws it again
+    items.set(e, it); root.append(it.layer);
+  }
+  // The same image in another element or under another address, translated with the same settings
+  const twinOf = (it, among) => among.find((x) => x !== it && !x.old && x.data && x.data.id === it.data.id && x.data.lang === it.data.lang && x.data.target === it.data.target);
+  // Settings or names were changed: what is on screen stays, but nothing from before comes back
+  function outdated() { away.clear(); for (const it of items.values()) it.old = true; }
 
   function place() {
     if (!on) return;
     const o = host.getBoundingClientRect();
     for (const [e, it] of items) {
-      if (!e.isConnected || it.key !== keyOf(e)) { it.layer.remove(); items.delete(e); continue; }
+      if (!e.isConnected || it.key !== keyOf(e)) { leave(e, it); continue; }
       const r = contentRect(e);
       it.layer.style.display = r.shown ? '' : 'none';
       if (!r.shown) continue;
@@ -90,20 +151,27 @@
     }
   }
 
+  const distance = (e) => { const r = e.getBoundingClientRect(); return r.bottom < 0 ? -r.bottom * 2 : Math.max(0, r.top); };
   function scan() {
     if (!on) return;
     place();
     const waiting = [];
+    let back = false;
     for (const e of document.querySelectorAll('img, canvas')) {
       if (items.has(e)) { const it = items.get(e); if (it.state === 'wait') waiting.push(e); continue; }
       if (e instanceof HTMLImageElement && (!e.complete || e.naturalWidth < MIN)) continue;
       if (!contentRect(e).shown) continue;
+      const canvas = e instanceof HTMLCanvasElement;
+      if (canvas && distance(e) > AHEAD) continue;
+      const key = keyOf(e), memo = memoOf(e, key), before = away.get(memo);
+      if (before && worthKeeping(before)) { comeBack(e, before, key, memo); back = true; continue; }
+      if (canvas && !steady(e)) continue;
       const layer = el('div', 'layer');
       root.append(layer);
-      items.set(e, { key: keyOf(e), layer, state: 'wait' });
+      items.set(e, { e, key, memo, layer, state: 'wait' });
       waiting.push(e);
     }
-    const distance = (e) => { const r = e.getBoundingClientRect(); return r.bottom < 0 ? -r.bottom * 2 : Math.max(0, r.top); };
+    if (back) place();
     waiting.sort((a, b) => distance(a) - distance(b));
     for (const e of waiting) {
       if (running >= 2 || distance(e) > AHEAD) break;
@@ -118,10 +186,18 @@
     const next = [...items].find(([e, it]) => {
       if (it.state !== 'done' || !it.data.aiAuto || it.aiBusy || it.autoDone || !aiLeft(it)) return false;
       const r = e.getBoundingClientRect();
-      return r.bottom > 0 && r.top < innerHeight * 1.5;
+      if (r.bottom <= 0 || r.top >= innerHeight * 1.5) return false;
+      // Readers that slide between pages show an image twice for a moment: take over what the AI did for the other one
+      const twin = twinOf(it, known().filter((x) => x.aiBusy || x.autoDone));
+      if (!twin) return true;
+      if (!twin.aiBusy) {
+        it.data.regions.forEach((q, i) => { const { result, engine } = twin.data.regions[i]; if (q.engine !== 'manual') Object.assign(q, { result, engine }); });
+        it.autoDone = true; it.aiFailed = twin.aiFailed; draw(it);
+      }
+      return false;
     })?.[1];
     if (!next) return;
-    autoBusy = next.autoDone = true;
+    autoBusy = true;
     try { await aiPage(next, true); } catch (e) {
       autoPaused = true;
       for (const it of items.values()) if (it.data) toolbar(it); // offer the button again
@@ -144,20 +220,32 @@
   }
 
   async function work(e, it, fresh = false) {
-    running++; it.state = 'busy'; status(it, 'Translating…');
+    running++; it.state = 'busy'; it.old = false; status(it, 'Translating…');
     if (fresh) toolbar(it);
     try {
-      it.data = await ask('image', { url: await imageUrl(e), fresh });
+      const url = await imageUrl(e);
+      // The page was turned in the meantime: this picture must not be remembered as the one before it
+      if ((e instanceof HTMLCanvasElement ? look(e) : keyOf(e)) !== it.key) { it.state = 'wait'; return; }
+      it.data = await ask('image', { url, fresh });
       it.state = 'done';
       status(it);
-      if (on && items.get(e) === it) { place(); draw(it); }
+      if (fresh) for (const [memo, x] of away) if (x !== it && x.data?.id === it.data.id) away.delete(memo);
+      // Seen before under another address, as with readers that make a new one each time
+      const before = !fresh && !it.old && it.e && twinOf(it, [...away.values()].filter(worthKeeping));
+      if (before) {
+        const { e: shown, key, memo } = it;
+        it.layer.remove(); it.e = null; before.data.aiAuto = it.data.aiAuto;
+        comeBack(shown, before, key, memo); place();
+        return;
+      }
+      if (on && it.e) { place(); draw(it); }
       if (it.data.regions.length && it.data.lang === it.data.target) status(it, 'This page is already in your target language.');
       const missing = it.data.regions.find((r) => r.engine === 'none');
       if (missing && !packWarned) { packWarned = true; status(it, 'No language pack for this pair yet. Click the extension icon, then Settings, to download it.', true); }
     } catch (err) {
       it.state = 'error';
       status(it, err.name === 'SecurityError' ? 'This site blocks access to its images.' : err.message, true);
-      if (on && items.get(e) === it) toolbar(it);
+      if (on && it.e) toolbar(it);
     } finally { running--; if (on) setTimeout(scan); }
   }
 
@@ -181,7 +269,7 @@
   // One click = one AI call for the whole image
   async function aiPage(it, auto = false) {
     if (it.aiBusy || it.state === 'busy') throw new Error('This page is already being translated. Please wait.');
-    it.aiBusy = true; it.aiFailed = false; it.job = ++jobs; toolbar(it);
+    it.aiBusy = it.autoDone = true; it.aiFailed = false; it.job = ++jobs; toolbar(it);
     const started = Date.now(), seconds = () => Math.round((Date.now() - started) / 1000);
     const { lang, target, width, height, regions } = it.data;
     const waiting = regions.filter((r) => r.engine !== 'manual');
@@ -206,7 +294,7 @@
   }
   // Read and translate the image again, ignoring cached results. Saved edits and AI lines are kept.
   async function retry(it) {
-    const e = [...items].find(([, x]) => x === it)?.[0];
+    const { e } = it;
     if (!e || it.state === 'busy' || it.aiBusy) return;
     closePop(); packWarned = autoPaused = it.autoDone = false;
     ask('autoRestart').catch(() => {});
@@ -231,11 +319,12 @@
     if (it.data?.regions.some((r) => r.result)) tool(it.layer.classList.contains('raw') ? 'Show' : 'Hide', async () => {
       closePop(); it.layer.classList.toggle('raw'); toolbar(it);
     }).title = 'Hide or show the translation on this image';
-    if (it.data && !it.aiBusy && aiLeft(it) && (!it.data.aiAuto || autoPaused)) tool('AI translate page', () => aiPage(it), 'ai').disabled = busy;
+    if (it.data && !it.aiBusy && aiLeft(it) && (!it.data.aiAuto || autoPaused || it.autoDone)) tool('AI translate page', () => aiPage(it), 'ai').disabled = busy;
     it.layer.append(it.tools);
   }
 
   function draw(it) {
+    if (!it.e) return; // drawn when the image is shown again
     toolbar(it);
     it.layer.querySelectorAll('.patch, .text').forEach((n) => n.remove());
     const k = it.w / it.data.width;
@@ -293,7 +382,15 @@
     const names = { dict: 'dictionary', chrome: 'Chrome translator', ai: 'AI', manual: 'edited by you', none: 'not translated', same: 'already in the target language' };
     const say = (t, error) => { note.textContent = t; note.className = `note${error ? ' error' : ''}`; };
     say(`Source: ${names[r.engine] ?? r.engine}`);
-    const show = (v) => { r.result = v.text; r.engine = v.engine; area.value = v.text; draw(it); };
+    // The same line on other images follows, so going back does not show the old one
+    const show = (v) => {
+      area.value = v.text;
+      for (const x of new Set([it, ...known()])) if (x.data?.lang === lang && x.data.target === target) {
+        const same = x === it ? [r] : x.data.regions.filter((q) => q.text === r.text);
+        for (const q of same) { q.result = v.text; q.engine = v.engine; }
+        if (same.length) draw(x);
+      }
+    };
     const button = (text, fn, cls) => {
       const b = el('button', cls, text);
       b.onclick = async () => {
@@ -326,8 +423,8 @@
       const s = from.value.trim(), t = to.value.trim();
       if (!s || !t || /[=\n]/.test(s + t)) throw new Error('Enter both the original and the translated name.');
       await ask('addName', { source: s, name: t, target });
-      // Retranslate the visible lines that contain this name, except lines edited by hand or translated by AI
-      for (const x of items.values()) {
+      // Retranslate the lines that contain this name, except lines edited by hand or translated by AI
+      for (const x of known()) {
         if (!x.data) continue;
         for (const q of x.data.regions) if (q.text.includes(s) && !['manual', 'ai'].includes(q.engine)) {
           const v = await ask('text', { text: q.text, lang: x.data.lang, target, engine: q.engine === 'none' ? undefined : q.engine });
@@ -354,22 +451,24 @@
     if (window === top) ask('autoRestart').catch(() => {}); // frames such as ads share the count of the page
     addEventListener('scroll', moved, { capture: true, passive: true });
     addEventListener('resize', moved);
-    addEventListener('load', moved, true);
+    document.addEventListener('load', moved, true); // the load of an image never reaches the window
     addEventListener('mousedown', outside, true);
     mutations = new MutationObserver(moved);
     mutations.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'class'] });
-    timer = setInterval(scan, 1000);
+    timer = setInterval(scan, 1000); canvasTimer = setInterval(watchCanvases, 300);
     scan();
   }
   function stop() {
-    on = false; closePop(); clearInterval(timer); mutations?.disconnect();
+    on = false; closePop(); clearInterval(timer); clearInterval(canvasTimer); mutations?.disconnect();
     removeEventListener('scroll', moved, true); removeEventListener('resize', moved);
-    removeEventListener('load', moved, true); removeEventListener('mousedown', outside, true);
-    items.clear(); host?.remove();
+    document.removeEventListener('load', moved, true); removeEventListener('mousedown', outside, true);
+    for (const it of known()) it.e = null;
+    items.clear(); away.clear(); host?.remove();
   }
   chrome.runtime.onMessage.addListener((m, s, reply) => {
     if (m.type === 'aiLog') { console.log(`%c[Raw Manga AI]%c ${m.text.replaceAll('%', '%%')}`, 'color:#b58900;font-weight:bold', ''); return; }
-    if (m.type === 'aiLine') { [...items.values()].find((i) => i.job === m.job)?.onLine?.(m.index, m.text); return; }
+    if (m.type === 'aiLine') { known().find((i) => i.job === m.job)?.onLine?.(m.index, m.text); return; }
+    if (m.type === 'outdated') { outdated(); return; }
     if (m.type === 'on') start(); else if (m.type === 'off') stop(); else if (m.type !== 'state') return;
     const all = [...items.values()];
     reply({ on, done: all.filter((i) => i.state === 'done').length, total: all.length, error: all.find((i) => i.state === 'error')?.status?.textContent });
